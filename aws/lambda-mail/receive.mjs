@@ -8,6 +8,7 @@
 import { DeleteObjectCommand, GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBClient, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
 import crypto from 'node:crypto';
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda';
 import { dkimVerify } from 'mailauth';
 import PostalMime from 'postal-mime';
 import { extractCodes, extractLinks } from './extract.mjs';
@@ -90,6 +91,24 @@ export async function sendWebhook({ url, secret, payload, fetchFn = fetch }) {
   }
 }
 
+// Bitwarden field: rules on the account item (bitwardenFields = [{ from, item_id, item_name, field,
+// clear_after_minutes }], set with `agent-autofill mail bitwarden-field add`) send a trusted code from that
+// sender to the bitwarden-field function, which writes it into the login and blanks it later.
+export function bitwardenRules(item, fromDomain) {
+  const under = (d, base) => d === base || d.endsWith(`.${base}`);
+  return (item?.bitwardenFields?.L || []).map((x) => x.M).map((m) => ({
+    from: m.from?.S, item_id: m.item_id?.S, item_name: m.item_name?.S, field: m.field?.S || 'Latest email code',
+    clear_after_minutes: m.clear_after_minutes?.N != null ? Number(m.clear_after_minutes.N) : 10,
+  })).filter((r) => r.from && r.item_id && under(String(fromDomain || '').toLowerCase(), r.from.toLowerCase()));
+}
+let lambdaClient;
+async function invokeBitwardenField(payload) {
+  if (!process.env.BITWARDEN_FIELD_FN) return { skipped: 'not deployed' };
+  lambdaClient = lambdaClient || new LambdaClient({});
+  const r = await lambdaClient.send(new InvokeCommand({ FunctionName: process.env.BITWARDEN_FIELD_FN, InvocationType: 'Event', Payload: Buffer.from(JSON.stringify(payload)) }));
+  return { status: r.StatusCode };
+}
+
 export async function processEmail({ messageId, recipients, raw, receivedAt, spam, envelope, spf, deps = {} }) {
   const get = deps.getItem || ((p) => db.send(new GetItemCommand(p)));
   const put = deps.putItem || ((p) => db.send(new PutItemCommand(p)));
@@ -97,7 +116,7 @@ export async function processEmail({ messageId, recipients, raw, receivedAt, spa
   for (const account of localParts(recipients, DOMAIN || deps.domain)) {
     const { Item } = await get({ TableName: TABLE_NAME, Key: { account: S(account), sk: S('account') } });
     if (Item && !Item.disabled?.BOOL) {
-      active.push({ account, forwarders: (Item.forwarders?.L || []).map((x) => x.S), webhookUrl: Item.webhookUrl?.S, webhookSecret: Item.webhookSecret?.S });
+      active.push({ account, item: Item, forwarders: (Item.forwarders?.L || []).map((x) => x.S), webhookUrl: Item.webhookUrl?.S, webhookSecret: Item.webhookSecret?.S });
     }
   }
   if (!active.length) return { stored: 0, dropped: 'unknown address' };
@@ -108,7 +127,8 @@ export async function processEmail({ messageId, recipients, raw, receivedAt, spa
   const links = extractLinks({ text: mail.text, html: mail.html });
   const expiresAt = Math.floor(receivedAt / 1000) + Number(RETENTION_HOURS) * 3600;
   const webhooks = [];
-  for (const { account, forwarders, webhookUrl, webhookSecret } of active) {
+  const bitwarden = [];
+  for (const { account, item, forwarders, webhookUrl, webhookSecret } of active) {
     const fwd = forwarderVerdict({ envelope, spf, signedBy: sig.signedBy, forwarders });
     const signedBy = sig.signedBy;
     const fromAligned = sig.fromAligned;
@@ -124,6 +144,10 @@ export async function processEmail({ messageId, recipients, raw, receivedAt, spa
       },
     });
     const trusted = fwd ? `forwarded by ${fwd.trustedVia}` : (fromAligned && signedBy.length ? 'signed by the sender' : null);
+    const rules = trusted && codes.length ? bitwardenRules(item, sig.fromDomain) : [];
+    if (rules.length) {
+      bitwarden.push(await (deps.invokeBitwardenField || invokeBitwardenField)({ action: 'copy', rules, code: codes[0], received_at: new Date(receivedAt).toISOString() }));
+    }
     if (webhookUrl && trusted && (codes.length || links.length)) {
       webhooks.push(await (deps.sendWebhook || sendWebhook)({
         url: webhookUrl, secret: webhookSecret,
@@ -134,7 +158,7 @@ export async function processEmail({ messageId, recipients, raw, receivedAt, spa
       }));
     }
   }
-  return { stored: active.length, codes: codes.length, links: links.length, signedBy: sig.signedBy, ...(webhooks.length && { webhooks }) };
+  return { stored: active.length, codes: codes.length, links: links.length, signedBy: sig.signedBy, ...(webhooks.length && { webhooks }), ...(bitwarden.length && { bitwarden }) };
 }
 
 export async function handler(event) {

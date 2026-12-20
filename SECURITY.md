@@ -45,3 +45,5 @@ repository (Security tab), not in public issues.
   used unless it is signed as the sender the agent asked for. Rotate with `agent-autofill mail create --replace`.
 - An optional webhook sends codes to the URL you set (HTTPS only, signed with a secret stored in the table). Point it
   only at an endpoint you control, and verify the signature and timestamp there.
+- The optional Bitwarden-field function holds a vault account's credentials (SSM SecureString). Use a dedicated
+  agent account that only sees what agents need; anyone with admin access to the AWS account can read them.

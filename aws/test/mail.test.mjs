@@ -179,3 +179,21 @@ test("processEmail: webhook only for trusted mail with a code", async () => {
   await processEmail({ ...base, deps: mk([]) });
   assert.equal(sent.length, 0, "untrusted mail is not sent");
 });
+
+test("processEmail: a trusted code from a listed sender goes to the bitwarden-field function", async () => {
+  const calls = [];
+  const deps = {
+    domain: "in.example.test", resolver,
+    getItem: async () => ({ Item: { account: { S: "abc123def456" }, forwarders: { L: [{ S: "nyo.example" }] },
+      bitwardenFields: { L: [{ M: { from: { S: "atlassian.com" }, item_id: { S: "item-1" }, item_name: { S: "Atlassian" }, field: { S: "Latest email code" }, clear_after_minutes: { N: "10" } } }] } } }),
+    putItem: async () => {},
+    invokeBitwardenField: async (p) => { calls.push(p); return { status: 202 }; },
+  };
+  const out = await processEmail({ messageId: "b1", recipients: ["abc123def456@in.example.test"], raw: redirected(), receivedAt: 1797000000000, envelope: "assistant@nyo.example", spf: "PASS", deps });
+  assert.deepEqual(out.bitwarden, [{ status: 202 }]);
+  assert.equal(calls[0].code, "TMWKBL");
+  assert.deepEqual(calls[0].rules.map((r) => [r.item_id, r.field, r.clear_after_minutes]), [["item-1", "Latest email code", 10]]);
+  calls.length = 0;
+  await processEmail({ messageId: "b2", recipients: ["abc123def456@in.example.test"], raw: redirected(), receivedAt: 1797000000000, envelope: "x@other.example", spf: "PASS", deps });
+  assert.equal(calls.length, 0, "untrusted mail never reaches the vault");
+});

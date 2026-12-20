@@ -9,6 +9,7 @@ on:
       domain: { type: string, required: true, description: "Receiving domain, a subdomain such as in.example.com" }
       zone_name: { type: string, required: true, description: "Route 53 public hosted zone holding it, e.g. example.com" }
       retention_hours: { type: number, default: 24, description: "Hours a received email is kept" }
+      vault_url: { type: string, default: "", description: "Vault URL for the Bitwarden field (optional; needs aws/setup-bitwarden-field.sh)" }
       runner: { type: string, default: '"ubuntu-latest"', description: 'runs-on as JSON, e.g. ["self-hosted","nyo-deploy"] for a runner on your own machine' }
     secrets:
       aws_role_arn: { required: true, description: "IAM role GitHub OIDC may assume (aws/setup-github.sh)" }
@@ -25,6 +26,7 @@ jobs:
       ZONE_NAME: "${{ inputs.zone_name }}"
       ZONE_ID: "${{ secrets.zone_id }}"
       ALERT_EMAIL: "${{ secrets.alert_email }}"
+      MAIL_VAULT_URL: "${{ inputs.vault_url }}"
     steps:
       - name: Check inputs
         working-directory: .
@@ -44,6 +46,7 @@ jobs:
         run: |
           echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
           echo "::add-mask::$ZONE_ID"
+          [ -n "$MAIL_VAULT_URL" ] && echo "::add-mask::$MAIL_VAULT_URL" || true
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - name: cdk deploy

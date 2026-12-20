@@ -14,6 +14,7 @@ jobs:
       source_ref: ${{ inputs.source_ref }}
       domain: ${{ vars.MAIL_DOMAIN }}
       zone_name: ${{ vars.ZONE_NAME }}
+      vault_url: ${{ vars.MAIL_VAULT_URL }}   # optional: Bitwarden field (aws/setup-bitwarden-field.sh)
       runner: ${{ vars.RUNNER || '"ubuntu-latest"' }}   # e.g. ["self-hosted","nyo-deploy"]
     secrets:
       aws_role_arn: ${{ vars.AWS_ROLE_ARN }}

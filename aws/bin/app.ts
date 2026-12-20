@@ -31,6 +31,7 @@ if (mailDomain) {
     domain: mailDomain, zoneName, zoneId,
     retentionHours: Number(app.node.tryGetContext("retentionHours")) || undefined,
     alertEmail: app.node.tryGetContext("alertEmail") || process.env.ALERT_EMAIL || undefined,
+    vaultUrl: app.node.tryGetContext("vaultUrl") || process.env.MAIL_VAULT_URL || undefined,
   });
 }
 

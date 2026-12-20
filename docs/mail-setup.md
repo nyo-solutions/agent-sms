@@ -172,25 +172,37 @@ const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
 The webhook carries the code itself, so only point it at an endpoint you control. A failed or slow endpoint
 (5-second limit) is logged and skipped; the code is still stored for `fill_email_code`.
 
-**Copy into Bitwarden (for people).** A small agent on the Mac where agent-autofill runs writes the latest code
-from a sender into a custom **Text** field ("Latest email code") on that service's **Login** item, so you can
-copy it from the Bitwarden app or browser extension:
+**Latest code in a Bitwarden login (for people).** A function in the `AgentMail` stack writes each trusted
+code from a sender into a custom **Text** field ("Latest email code") on that service's **Login** item, so you
+can copy it from the Bitwarden app or browser extension, and blanks the field once the code has probably
+expired (default 10 minutes; it only blanks it if it still holds that code). It unlocks the vault as a
+dedicated agent account whose credentials live in SSM Parameter Store, the same way any server-side vault
+client does; nothing runs while no mail arrives.
 
-```bash
-agent-autofill mail vault-copy add atlassian.com Atlassian --create --site https://id.atlassian.com
-agent-autofill mail vault-copy install-agent      # runs at login; log in ~/.config/agent-autofill/vault-copy.log
-agent-autofill mail vault-copy                    # list; `remove <sender>` / `uninstall-agent` to undo
-```
+1. Store the agent account's vault credentials (prompted, hidden; SecureString parameters under
+   `/agent-mail/vault/`) and point the deploy at the vault:
+   ```bash
+   VAULT_URL=https://vault.example.com GITHUB_REPO=your-org/agent-sms-ops aws/setup-bitwarden-field.sh
+   ```
+   The account needs edit rights on the collection that holds the login.
+2. Run **Deploy agent-mail** (adds the `agent-mail-bitwarden-field` function; it builds a small image with the
+   Bitwarden CLI, so the runner needs Docker).
+3. Choose the login per sender:
+   ```bash
+   agent-autofill mail bitwarden-field add atlassian.com Atlassian           # an existing login (name or id)
+   agent-autofill mail bitwarden-field add example.com Example --create --site https://login.example.com
+   agent-autofill mail bitwarden-field                                       # list; `remove <sender>` to stop
+   ```
 
-`--create` makes the login item if it doesn't exist (with the service's website, so the extension shows it on
-that site). The field changes with every new email (it keeps no history) and is blanked 10 minutes after the
-email (`--clear-after <minutes>`, `0` = never), so it only ever shows a fresh code or nothing. Emailed codes can't
-refresh by themselves like an authenticator's 30-second codes: there is no shared secret to compute them from,
-only the email. Where a service offers an authenticator app for two-step verification, keep its secret in the
-vault login instead and `fill_login` with `totp: "auto"` types the current code with no email at all. Limits: Bitwarden apps show the new code
-after they sync (on unlock or "Sync vault now"; a Vaultwarden on Lambda has no live sync), and the extension
-can't spread one code over a row of one-digit boxes, so expect copy and paste. It runs on the Mac, never in AWS,
-because it needs the vault session.
+Bitwarden apps show the new code after they sync (on unlock, or "Sync vault now"; a Vaultwarden on Lambda has
+no live sync), and the extension can't spread one code over a row of one-digit boxes, so expect copy and
+paste. Emailed codes can't refresh by themselves like an authenticator's 30-second codes: there is no shared
+secret to compute them from, only the email. Where a service offers an authenticator app for two-step
+verification, keep its secret in the vault login and `fill_login` with `totp: "auto"` types the current code
+with no email at all.
+
+Cost: the function runs only when a listed sender's code arrives (and once more to blank it): a few cents a
+month at most. SecureString parameters with the default key are free.
 
 ## Optional hardening (not needed for the setup above)
 
@@ -213,7 +225,7 @@ Keep the setup simple; these only tighten Microsoft 365 further:
 | The service didn't send a code at all | Many services only send one for an unrecognized browser or device. Clear the service's site data in the browser profile (Chrome → Settings → Privacy → Site data, search the service), then sign in again. A fresh profile or incognito may not be enough if the service recognizes your network. |
 | `fill_email_code` says "no otp field found" | Wrong tab: pass the `tab_id` of the page that shows the code boxes, not a loose `url_contains`. |
 | A webhook didn't arrive | Only trusted emails with a code or link are sent; the endpoint must be HTTPS and answer within 5 seconds. `agent-autofill mail webhook test` sends a sample. |
-| The Bitwarden field didn't update | Is the agent running (`launchctl list | grep vault-copy`)? See `~/.config/agent-autofill/vault-copy.log`, then "Sync vault now" in Bitwarden. |
+| The Bitwarden field didn't update | Check `agent-autofill mail bitwarden-field` lists the sender, the email is trusted (`mail list`), and the function's log (CloudWatch `AgentMail-BitwardenFieldLogs…`: item names and outcomes only). Then "Sync vault now" in Bitwarden. |
 
 Logs: the function logs one line per email (message id, how many codes/links, how many verified
 signatures; never addresses, subjects or codes) to CloudWatch log group `AgentMail-ReceiveLogs…`.

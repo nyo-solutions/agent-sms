@@ -12,6 +12,7 @@ import * as ses from "aws-cdk-lib/aws-ses";
 import * as actions from "aws-cdk-lib/aws-ses-actions";
 import * as cr from "aws-cdk-lib/custom-resources";
 import * as path from "node:path";
+import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 
 export interface MailStackProps extends StackProps {
   /** Receiving domain, e.g. "in.example.com" (a subdomain, so the parent domain's own mail is untouched). */
@@ -25,6 +26,14 @@ export interface MailStackProps extends StackProps {
   alertEmail?: string;
   /** Monthly SES cost that triggers the alarm, in USD. */
   budgetUsd?: number;
+  /**
+   * Vault URL (e.g. https://vault.example.com). When set, a function puts trusted codes into a Bitwarden
+   * login's text field (agent-autofill mail bitwarden-field) and blanks it later. Its vault credentials are
+   * SSM SecureString parameters under vaultParamPrefix: client_id, client_secret, password
+   * (aws/setup-bitwarden-field.sh), never in this template.
+   */
+  vaultUrl?: string;
+  vaultParamPrefix?: string;
 }
 
 /**
@@ -80,6 +89,33 @@ export class MailStack extends Stack {
     bucket.grantRead(fn, "raw/*");
     bucket.grantDelete(fn, "raw/*");
     table.grant(fn, "dynamodb:GetItem", "dynamodb:PutItem");
+
+    if (props.vaultUrl) {
+      const prefix = props.vaultParamPrefix ?? "/agent-mail/vault";
+      const schedulerRole = new iam.Role(this, "ClearSchedulerRole", { assumedBy: new iam.ServicePrincipal("scheduler.amazonaws.com") });
+      const bwFn = new lambda.DockerImageFunction(this, "BitwardenField", {
+        functionName: "agent-mail-bitwarden-field",
+        code: lambda.DockerImageCode.fromImageAsset(path.join(__dirname, "..", "lambda-bitwarden-field"), { platform: Platform.LINUX_ARM64 }),
+        architecture: lambda.Architecture.ARM_64,
+        memorySize: 1024, // bw unlock derives the vault key; more memory = more CPU
+        timeout: Duration.seconds(90),
+        reservedConcurrentExecutions: 1, // one vault edit at a time
+        environment: { VAULT_URL: props.vaultUrl, PARAM_PREFIX: prefix, SCHEDULER_ROLE_ARN: schedulerRole.roleArn },
+        logGroup: new logs.LogGroup(this, "BitwardenFieldLogs", { retention: logs.RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }),
+      });
+      bwFn.grantInvoke(schedulerRole);
+      bwFn.grantInvoke(fn);
+      fn.addEnvironment("BITWARDEN_FIELD_FN", bwFn.functionName);
+      bwFn.addToRolePolicy(new iam.PolicyStatement({
+        actions: ["ssm:GetParameters"],
+        resources: [this.formatArn({ service: "ssm", resource: "parameter", resourceName: `${prefix.replace(/^\//, "")}/*` })],
+      }));
+      bwFn.addToRolePolicy(new iam.PolicyStatement({
+        actions: ["scheduler:CreateSchedule"],
+        resources: [this.formatArn({ service: "scheduler", resource: "schedule", resourceName: "default/agent-mail-clear-*" })],
+      }));
+      bwFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["iam:PassRole"], resources: [schedulerRole.roleArn] }));
+    }
 
     const ruleSet = new ses.ReceiptRuleSet(this, "Rules", { receiptRuleSetName: "agent-mail" });
     ruleSet.addRule("Receive", {
