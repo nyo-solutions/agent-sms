@@ -42,7 +42,7 @@ export async function signatures(raw, resolver) {
 // original sender's DKIM signature, so this is the check that works for every provider. Proof that the
 // forwarder really sent it: the envelope sender is that domain and SES's SPF check passed, or the
 // forwarder's own DKIM signature verified.
-// A forwarder is a domain the user owns ("nyo.solutions") or, on a shared provider, one address
+// A forwarder is a domain the user owns ("example.com") or, on a shared provider, one address
 // ("someone@gmail.com": Gmail forwards with the envelope someone+caf_=…@gmail.com).
 export const SHARED_PROVIDERS = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'zoho.com']);
 export function forwarderVerdict({ envelope, spf, signedBy = [], forwarders = [] }) {
