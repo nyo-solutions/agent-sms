@@ -30,6 +30,9 @@ test("codes: digits after a keyword, in any language, with spaces", () => {
   assert.deepEqual(extractCodes({ subject: "SPD6TJ is your verification code" }), ["SPD6TJ"]);
   assert.deepEqual(extractCodes({ subject: "123 456 is your Instagram code" }), ["123456"]);
   assert.deepEqual(extractCodes({ subject: "WELCOME is your theme" }), []);
+  assert.deepEqual(extractCodes({ subject: "Verifying it's you", text: "As an added layer of security, you're required to verify your identity.\n\nTo access Atlassian, enter the following code:\n\nTMWKBL\n\nYou are receiving this verification request because" }), ["TMWKBL"]);
+  assert.deepEqual(extractCodes({ text: "Your verification code is:\n80190327\n" }), ["80190327"]);
+  assert.deepEqual(extractCodes({ text: "Enter the code below\nThanks,\nThe Team" }), [], "ordinary words on the next line are not codes");
 });
 
 test("codes: HTML emails", () => {

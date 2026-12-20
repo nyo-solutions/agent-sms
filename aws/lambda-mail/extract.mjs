@@ -8,6 +8,8 @@ const KEYWORD_DIGITS = new RegExp(`(?:${KEYWORDS})[^\\d]{0,40}?(\\d(?:[ -]?\\d){
 // Letters and digits right after a keyword, with at least one digit: "code: K7P-2QX".
 const KEYWORD_ALNUM = new RegExp(`(?:${KEYWORDS})[^A-Za-z0-9\\n]{0,40}?\\b([A-Z0-9]{3,5}-?[A-Z0-9]{2,5})\\b`, 'u');
 const PREFIXED = /\b[A-Z]{1,3}-(\d{4,8})\b/;
+// A code alone on the line after a keyword, letters only allowed: "enter the following code:\n\nTMWKBL".
+const CODE_LINE = new RegExp(`(?:${KEYWORDS})[^\\n]{0,60}\\n(?:[ \\t]*\\n){0,3}[ \\t]*([A-Z0-9]{4,10}|[A-Z0-9]{3,5}-[A-Z0-9]{3,5})[ \\t]*(?:\\n|$)`, 'iu');
 // The code first: "SPD6TJ is your verification code", "123456 est votre code".
 const CODE_FIRST = /(?:^|[\s:])([A-Z0-9]{4,10}|\d{3}[ -]\d{3})\s+(?:is|est|es|ist|è|é)\s+(?:your|votre|tu|su|ihr|dein|il tuo|o seu)\b[^\n]{0,40}?(?:code|otp|pin|passcode|password|token|código|codice|kode|kod)/u;
 const STANDALONE = /(?<![\d.,:/+$€£₪#-])(?<!\d[ -])\b\d{4,8}\b(?![\d.,:/%])/g;
@@ -36,6 +38,8 @@ export function extractCodes({ subject = '', text = '', html = '' }) {
     if (f && /\d/.test(f[1])) add(/^\d[\d -]+$/.test(f[1]) ? digits(f[1]) : f[1]);
     const k = KEYWORD_DIGITS.exec(part);
     if (k) add(digits(k[1]));
+    const l = CODE_LINE.exec(part);
+    if (l && l[1] === l[1].toUpperCase()) add(/^[\d-]+$/.test(l[1]) ? digits(l[1]) : l[1]);
     const a = KEYWORD_ALNUM.exec(part);
     if (a && /\d/.test(a[1]) && !/^\d+$/.test(a[1].replace('-', ''))) add(a[1]);
     const p = PREFIXED.exec(part);
