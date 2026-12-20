@@ -27,8 +27,10 @@ repository (Security tab), not in public issues.
 ## Threat model: email codes (`AgentMail`)
 
 **Protects against**
-- Forged verification emails: agent-autofill uses a code only if the email's From domain is the sender
-  asked for and that domain's own DKIM signature verified. An edited or unsigned email is ignored.
+- Strangers' mail being used: a code is used only from an email the user's own mailbox forwarded (a
+  registered trusted forwarder: envelope sender in its domain with SPF pass, or its DKIM signature; on a
+  shared provider such as Gmail, the user's exact address) or one sent straight to the address and signed
+  by the sender's own domain (DKIM aligned with From). A shared provider's whole domain can't be registered.
 - Mail to addresses that don't exist: deleted on arrival, before parsing.
 - Strangers reading mail: there is no read endpoint; the table is read with your own AWS credentials.
 - Codes reaching the agent: agent-autofill types the code into the page and returns only "filled".
@@ -37,7 +39,7 @@ repository (Security tab), not in public issues.
 
 **Does not protect against**
 - Anyone with read access to your AWS account: they can read received mail in S3 and DynamoDB for a day.
-- Someone who learns an address: they can send to it (and use up a little SES cost), but cannot make a
-  code be used unless they can also sign as the real sender. Rotate with `agent-autofill mail create --replace`.
-- A sender that doesn't DKIM-sign its mail with its own domain: its codes are never used. Use another
-  verification method for that site.
+- Mail that reaches the user's own mailbox and matches their forwarding rule: it is trusted by design (it
+  proves the user's mailbox received it). Keep forwarding rules narrow (sender + subject).
+- Someone who learns an address: they can send to it and use up a little SES cost, but their mail is never
+  used unless it is signed as the sender the agent asked for. Rotate with `agent-autofill mail create --replace`.

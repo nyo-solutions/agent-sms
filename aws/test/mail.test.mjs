@@ -97,3 +97,49 @@ test("processEmail: unknown addresses are dropped before anything is parsed", as
   assert.deepEqual(out, { stored: 0, dropped: "unknown address" });
   assert.equal(puts.length, 0);
 });
+
+// Outlook / Microsoft 365 "Redirect": the original DKIM signature is gone, Microsoft's own record remains.
+import { forwarderVerdict } from "../lambda-mail/receive.mjs";
+const redirected = (extra = "") => Buffer.from([
+  "ARC-Seal: i=1; a=rsa-sha256; s=arcselector10001; d=microsoft.com; cv=none; b=x",
+  "From: Atlassian <noreply+abc@id.atlassian.com>",
+  "To: Assistant <assistant@nyo.example>",
+  "Subject: Verifying it's you",
+  extra,
+  "authentication-results: mx.microsoft.com 1; spf=pass smtp.mailfrom=atlassian-bounces.atlassian.com; dkim=pass",
+  " (signature was verified) header.d=atlassian.com;dkim=pass (signature was verified) header.d=amazonses.com;dmarc=pass action=none header.from=id.atlassian.com;compauth=pass reason=100",
+  "Content-Type: text/plain", "", "enter the following code:", "", "TMWKBL", ""].filter(Boolean).join("\r\n"));
+const FWD = ["nyo.example"];
+
+test("trusted forwarder: mail the user's own mailbox forwarded is trusted", () => {
+  assert.deepEqual(forwarderVerdict({ envelope: "assistant@nyo.example", spf: "PASS", forwarders: FWD }), { trustedVia: "nyo.example" });
+  assert.deepEqual(forwarderVerdict({ envelope: "bounce@x.example", spf: "FAIL", signedBy: ["nyo.example"], forwarders: ["nyo.example"] }), { trustedVia: "nyo.example" }, "or its DKIM signature");
+});
+
+test("trusted forwarder: not without SPF or DKIM, from another domain, or when not listed", () => {
+  assert.equal(forwarderVerdict({ envelope: "assistant@nyo.example", spf: "FAIL", forwarders: FWD }), null);
+  assert.equal(forwarderVerdict({ envelope: "someone@other.example", spf: "PASS", forwarders: FWD }), null);
+  assert.equal(forwarderVerdict({ envelope: "assistant@nyo.example", spf: "PASS", forwarders: [] }), null);
+  assert.equal(forwarderVerdict({ envelope: "a@notnyo.example", spf: "PASS", forwarders: ["nyo.example"] }), null, "suffix tricks don't count");
+  assert.equal(forwarderVerdict({ envelope: "stranger@gmail.com", spf: "PASS", forwarders: ["gmail.com"] }), null, "a shared provider's whole domain is never trusted");
+});
+
+test("trusted forwarder: one Gmail address, matched through Gmail's forwarding envelope", () => {
+  const f = ["me.person@gmail.com"];
+  assert.deepEqual(forwarderVerdict({ envelope: "me.person+caf_=abc=in.example.test@gmail.com", spf: "PASS", forwarders: f }), { trustedVia: "me.person@gmail.com" });
+  assert.equal(forwarderVerdict({ envelope: "someone.else+caf_=abc@gmail.com", spf: "PASS", forwarders: f }), null);
+  assert.equal(forwarderVerdict({ envelope: "me.personx@gmail.com", spf: "PASS", forwarders: f }), null);
+});
+
+test("processEmail: redirected mail is stored as trusted via the forwarder", async () => {
+  const puts = [];
+  const deps = {
+    domain: "in.example.test", resolver,
+    getItem: async () => ({ Item: { account: { S: "abc123def456" }, forwarders: { L: [{ S: FWD[0] }] } } }),
+    putItem: async (p) => { puts.push(p.Item); },
+  };
+  await processEmail({ messageId: "r1", recipients: ["abc123def456@in.example.test"], raw: redirected(), receivedAt: 1797000000000, envelope: "assistant@nyo.example", spf: "PASS", deps });
+  assert.equal(puts[0].trustedVia.S, "nyo.example");
+  assert.equal(puts[0].fromAligned.BOOL, false, "the original signature is gone; trust comes from the forwarder");
+  assert.deepEqual(puts[0].codes.L.map((x) => x.S), ["TMWKBL"]);
+});

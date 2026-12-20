@@ -84,9 +84,9 @@ mail ──▶ SES (MX for in.example.com, spam/virus scan) ──▶ S3 raw cop
 - **Costs pennies.** SES receiving is $0.10 per 1,000 emails plus $0.09 per 1,000 256 KB chunks;
   Lambda and DynamoDB stay inside the free tier at normal volumes. An optional AWS Budget emails you
   when SES passes $5 in a month.
-- **Forgeries are ignored.** The function records which domains' DKIM signatures verified and whether
-  one is the From domain's own. agent-autofill only uses a code when the sender you asked for signed
-  the email itself.
+- **Only the user's mail counts.** An email is trusted when the user's own mailbox forwarded it (a
+  registered *trusted forwarder*, checked by SPF/DKIM on arrival) or when it came straight to the address
+  signed by the sender's own domain. That proves a real person received the code. Anything else is never used.
 - **All infrastructure is CDK:** domain identity, DKIM and MX records, receipt rule set (and making it
   the active one), bucket, table, function, budget. Addresses are rows in the table, created with
   `agent-autofill mail create`.
