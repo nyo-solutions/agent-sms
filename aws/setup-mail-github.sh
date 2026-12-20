@@ -10,8 +10,8 @@ DOMAIN=$(echo "${MAIL_DOMAIN:?set MAIL_DOMAIN, a subdomain such as in.example.co
 ZONE_NAME="" ZONE_ID=""
 d=${DOMAIN#*.}
 while :; do
-  id=$(aws route53 list-hosted-zones-by-name --dns-name "$d." --max-items 1 --query "HostedZones[?Name=='$d.' && !Config.PrivateZone].Id | [0]" --output text)
-  if [ -n "$id" ] && [ "$id" != "None" ]; then ZONE_NAME=$d ZONE_ID=${id##*/}; break; fi
+  id=$(aws route53 list-hosted-zones-by-name --dns-name "$d." --max-items 1 --query "HostedZones[?Name=='$d.'].[Id, Config.PrivateZone]" --output text | awk '$2 == "False" {print $1; exit}')
+  if [ -n "$id" ]; then ZONE_NAME=$d ZONE_ID=${id##*/}; break; fi
   case $d in *.*) d=${d#*.} ;; *) break ;; esac
 done
 [ -n "$ZONE_ID" ] || { echo "No public Route 53 hosted zone found for a parent of $DOMAIN" >&2; exit 1; }
