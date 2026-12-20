@@ -35,7 +35,7 @@ export class GithubStack extends Stack {
     // Read the stack outputs for the run summary.
     role.addToPolicy(new iam.PolicyStatement({
       actions: ["cloudformation:DescribeStacks"],
-      resources: [Arn.format({ service: "cloudformation", resource: "stack", resourceName: "AgentSms/*" }, this)],
+      resources: ["AgentSms/*", "AgentMail/*"].map((resourceName) => Arn.format({ service: "cloudformation", resource: "stack", resourceName }, this)),
     }));
 
     new CfnOutput(this, "RoleArn", { value: role.roleArn });

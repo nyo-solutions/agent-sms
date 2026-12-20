@@ -16,6 +16,8 @@ jobs:
       - run: npx tsc --noEmit
       - name: Synth with a dummy secret
         run: SMS_WEBHOOK_SECRET=$(head -c 24 /dev/urandom | base64) CDK_DEFAULT_ACCOUNT=111111111111 npx cdk synth AgentSms -q
+      - name: Synth the mail stack with dummy values
+        run: MAIL_DOMAIN=in.example.com ZONE_NAME=example.com ZONE_ID=Z0000000000EXAMPLE CDK_DEFAULT_ACCOUNT=111111111111 npx cdk synth AgentMail -q
   mcp:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: mcp } }

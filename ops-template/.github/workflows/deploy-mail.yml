@@ -1,0 +1,20 @@
+name: Deploy agent-mail
+# Copy into your PRIVATE ops repo. Needs repo variables AWS_ROLE_ARN (aws/setup-github.sh),
+# MAIL_DOMAIN (e.g. in.example.com) and ZONE_NAME (e.g. example.com), and repo secrets
+# ZONE_ID (the Route 53 hosted zone id) and, optionally, ALERT_EMAIL (cost alarm).
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref: { description: "agent-sms branch, tag or SHA to deploy", default: "main" }
+permissions: { id-token: write, contents: read }
+jobs:
+  deploy:
+    uses: nyo-solutions/agent-sms/.github/workflows/mail-deploy.yml@main
+    with:
+      source_ref: ${{ inputs.source_ref }}
+      domain: ${{ vars.MAIL_DOMAIN }}
+      zone_name: ${{ vars.ZONE_NAME }}
+    secrets:
+      aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
+      zone_id: ${{ secrets.ZONE_ID }}
+      alert_email: ${{ secrets.ALERT_EMAIL }}

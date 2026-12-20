@@ -21,6 +21,8 @@ SMS ──▶ Android phone ──HTTPS + HMAC──▶ Lambda function URL ─�
 | `mcp/` | MCP server with `list_sms` and `wait_for_sms` |
 | `ops-template/` | Deploy workflow to copy into your private ops repo |
 | `docs/phone-setup.md` | Installing and configuring the Android app |
+| `aws/lib/mail-stack.ts`, `aws/lambda-mail/` | CDK stack `AgentMail`: receive-only email for verification codes ([below](#email-codes-agentmail)) |
+| `docs/mail-setup.md` | Deploying `AgentMail` and forwarding verification emails from Gmail or Outlook |
 
 ## Set up
 
@@ -62,6 +64,36 @@ The window is based on when the phone received the text.
 
 See [SECURITY.md](SECURITY.md). In short: the webhook secret authenticates the phone; anyone with
 read access to your AWS account can read the texts and see the secret in the Lambda settings.
+
+## Email codes (`AgentMail`)
+
+The same idea for codes sent by email. Each user gets a random, long-lived address on a subdomain
+you own (for example `k7m2x9p4qa8tzc@in.example.com`). They forward verification emails to it from
+their own mailbox, or enter it in sign-up forms directly.
+
+```
+mail ──▶ SES (MX for in.example.com, spam/virus scan) ──▶ S3 raw copy (1 day)
+                                                      └─▶ Lambda: unknown address? delete.
+                                                          else DKIM check + code/link extraction
+                                                          ──▶ DynamoDB agent-mail (24 h TTL)
+   agent-autofill fill_email_code ◀── your AWS credentials ┘  (types the code; the agent never sees it)
+```
+
+- **Serverless, receive-only.** SES receiving, one Lambda, on-demand DynamoDB, S3 with a 1-day expiry.
+  No sending, so no sender reputation or SES production access. Nothing runs while no mail arrives.
+- **Costs pennies.** SES receiving is $0.10 per 1,000 emails plus $0.09 per 1,000 256 KB chunks;
+  Lambda and DynamoDB stay inside the free tier at normal volumes. An optional AWS Budget emails you
+  when SES passes $5 in a month.
+- **Forgeries are ignored.** The function records which domains' DKIM signatures verified and whether
+  one is the From domain's own. agent-autofill only uses a code when the sender you asked for signed
+  the email itself.
+- **All infrastructure is CDK:** domain identity, DKIM and MX records, receipt rule set (and making it
+  the active one), bucket, table, function, budget. Addresses are rows in the table, created with
+  `agent-autofill mail create`.
+
+Set up: [`docs/mail-setup.md`](docs/mail-setup.md). The agent tools (`my_email_address`,
+`list_email_codes`, `fill_email_code`) are in
+[agent-signin's agent-autofill](https://github.com/nyo-solutions/agent-signin/tree/main/agent-autofill).
 
 ## License
 

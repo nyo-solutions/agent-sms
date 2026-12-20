@@ -1,0 +1,50 @@
+name: agent-mail deploy (reusable)
+# Deploys the AgentMail stack (receive-only email for verification codes). Call it from a
+# private ops repo (see ops-template/) so run logs, which name your domain, stay private.
+on:
+  workflow_call:
+    inputs:
+      source_repo: { type: string, default: "nyo-solutions/agent-sms", description: "Repo holding this code" }
+      source_ref: { type: string, default: "main", description: "Branch, tag or SHA of the code to deploy" }
+      domain: { type: string, required: true, description: "Receiving domain, a subdomain such as in.example.com" }
+      zone_name: { type: string, required: true, description: "Route 53 public hosted zone holding it, e.g. example.com" }
+      retention_hours: { type: number, default: 24, description: "Hours a received email is kept" }
+    secrets:
+      aws_role_arn: { required: true, description: "IAM role GitHub OIDC may assume (aws/setup-github.sh)" }
+      zone_id: { required: true, description: "Route 53 hosted zone id" }
+      alert_email: { required: false, description: "Email for the monthly SES cost alarm" }
+permissions: { id-token: write, contents: read }
+concurrency: { group: agent-sms-aws, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: aws } }
+    env:
+      MAIL_DOMAIN: "${{ inputs.domain }}"
+      ZONE_NAME: "${{ inputs.zone_name }}"
+      ZONE_ID: "${{ secrets.zone_id }}"
+      ALERT_EMAIL: "${{ secrets.alert_email }}"
+    steps:
+      - name: Check inputs
+        working-directory: .
+        env: { ROLE: "${{ secrets.aws_role_arn }}" }
+        run: |
+          [ -n "$ROLE" ] || { echo "::error::aws_role_arn is empty (run aws/setup-github.sh)"; exit 1; }
+          [ -n "$ZONE_ID" ] || { echo "::error::zone_id is empty"; exit 1; }
+          case "$MAIL_DOMAIN" in *."$ZONE_NAME") ;; *) echo "::error::domain must be a subdomain of zone_name"; exit 1;; esac
+      - uses: actions/checkout@v4
+        with: { repository: "${{ inputs.source_repo }}", ref: "${{ inputs.source_ref }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: aws/package-lock.json }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ secrets.aws_role_arn }}", aws-region: us-east-1, role-session-name: "agent-mail-${{ github.run_id }}", mask-aws-account-id: true }
+      - name: Mask account id and zone id everywhere
+        run: |
+          echo "::add-mask::$(aws sts get-caller-identity --query Account --output text)"
+          echo "::add-mask::$ZONE_ID"
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: cdk deploy
+        run: npx cdk deploy AgentMail -c retentionHours=${{ inputs.retention_hours }} --require-approval never
+      - name: Summary
+        run: echo "Receiving mail for *@$MAIL_DOMAIN. Create addresses with \`agent-autofill mail create\`." >> "$GITHUB_STEP_SUMMARY"
