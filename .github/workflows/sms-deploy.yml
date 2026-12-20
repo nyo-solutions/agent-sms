@@ -27,7 +27,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: "${{ inputs.source_repo }}", ref: "${{ inputs.source_ref }}" }
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: aws/package-lock.json }
+        # The npm cache only on GitHub-hosted runners: saving it hangs on some self-hosted machines.
+        with: { node-version: 22, cache: "${{ !contains(inputs.runner, 'self-hosted') && 'npm' || '' }}", cache-dependency-path: aws/package-lock.json }
       - uses: aws-actions/configure-aws-credentials@v4
         with: { role-to-assume: "${{ secrets.aws_role_arn }}", aws-region: us-east-1, role-session-name: "agent-sms-${{ github.run_id }}", mask-aws-account-id: true }
       - name: Mask account id everywhere
