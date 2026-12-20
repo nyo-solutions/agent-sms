@@ -30,23 +30,30 @@ export function htmlToText(html) {
 
 /** Codes found in the subject and body, most likely first (at most 3). */
 export function extractCodes({ subject = '', text = '', html = '' }) {
-  const body = text || htmlToText(html);
+  // Links never hold the code we want, but their digits can sit right after a word like "verification".
+  const noLinks = (t) => String(t || '').replace(/<?\bhttps?:\/\/[^\s>]+>?/gi, ' ').replace(/\bwww\.[^\s>]+/gi, ' ');
+  const body = noLinks(text || htmlToText(html));
+  const subj = noLinks(subject);
   const found = [];
   const add = (c) => { if (c && !found.includes(c)) found.push(c); };
-  for (const part of [subject, body]) {
-    const f = CODE_FIRST.exec(part);
-    if (f && /\d/.test(f[1])) add(/^\d[\d -]+$/.test(f[1]) ? digits(f[1]) : f[1]);
-    const k = KEYWORD_DIGITS.exec(part);
-    if (k) add(digits(k[1]));
+  // Strongest patterns first: the code alone on its line after a keyword, or the code written first.
+  for (const part of [subj, body]) {
     const l = CODE_LINE.exec(part);
     if (l && l[1] === l[1].toUpperCase()) add(/^[\d-]+$/.test(l[1]) ? digits(l[1]) : l[1]);
+    const f = CODE_FIRST.exec(part);
+    if (f && /\d/.test(f[1])) add(/^\d[\d -]+$/.test(f[1]) ? digits(f[1]) : f[1]);
+  }
+  if (found.length) return found.slice(0, 3); // a strong match: skip the looser guesses (dates, ids)
+  for (const part of [subj, body]) {
+    const k = KEYWORD_DIGITS.exec(part);
+    if (k) add(digits(k[1]));
     const a = KEYWORD_ALNUM.exec(part);
     if (a && /\d/.test(a[1]) && !/^\d+$/.test(a[1].replace('-', ''))) add(a[1]);
     const p = PREFIXED.exec(part);
     if (p) add(p[1]);
   }
   if (!found.length) {
-    const all = [...new Set(`${subject}\n${body}`.match(STANDALONE) ?? [])];
+    const all = [...new Set(`${subj}\n${body}`.match(STANDALONE) ?? [])];
     if (all.length === 1) add(all[0]);
   }
   return found.slice(0, 3);

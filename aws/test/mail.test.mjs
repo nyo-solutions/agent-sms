@@ -33,6 +33,9 @@ test("codes: digits after a keyword, in any language, with spaces", () => {
   assert.deepEqual(extractCodes({ subject: "Verifying it's you", text: "As an added layer of security, you're required to verify your identity.\n\nTo access Atlassian, enter the following code:\n\nTMWKBL\n\nYou are receiving this verification request because" }), ["TMWKBL"]);
   assert.deepEqual(extractCodes({ text: "Your verification code is:\n80190327\n" }), ["80190327"]);
   assert.deepEqual(extractCodes({ text: "Enter the code below\nThanks,\nThe Team" }), [], "ordinary words on the next line are not codes");
+  // Atlassian's resent email: a link right after "two-step verification" has digits in it.
+  const resent = "To access Atlassian, enter the following code:\n\n5T8MXP\n\nYou are receiving this because two-step verification<https://support.atlassian.com/atlassian-account/docs/1234e567-89ab-cdef> is not enabled.\nTime 2026-12-20 09:28:00 UTC";
+  assert.deepEqual(extractCodes({ subject: "Verifying it's you", text: resent }), ["5T8MXP"], "no digits from links or dates");
 });
 
 test("codes: HTML emails", () => {
