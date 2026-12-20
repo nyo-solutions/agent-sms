@@ -185,8 +185,8 @@ client does; nothing runs while no mail arrives.
    VAULT_URL=https://vault.example.com GITHUB_REPO=your-org/agent-sms-ops aws/setup-bitwarden-field.sh
    ```
    The account needs edit rights on the collection that holds the login.
-2. Run **Deploy agent-mail** (adds the `agent-mail-bitwarden-field` function; it builds a small image with the
-   Bitwarden CLI, so the runner needs Docker).
+2. Run **Deploy agent-mail**. It adds the `agent-mail-bitwarden-field` Lambda: a zip like the receiver, with the
+   Bitwarden CLI included as an npm dependency (installed once during the deploy, not when it runs; no Docker).
 3. Choose the login per sender:
    ```bash
    agent-autofill mail bitwarden-field add atlassian.com Atlassian           # an existing login (name or id)

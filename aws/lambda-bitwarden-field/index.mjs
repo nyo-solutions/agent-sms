@@ -8,7 +8,12 @@
 import crypto from 'node:crypto';
 import { SSMClient, GetParametersCommand } from '@aws-sdk/client-ssm';
 import { SchedulerClient, CreateScheduleCommand } from '@aws-sdk/client-scheduler';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fieldValue, makeVault } from './vault.mjs';
+
+// The Bitwarden CLI ships in this zip as an npm dependency; run it with the Lambda's own Node.
+const BW = [process.execPath, path.join(path.dirname(fileURLToPath(import.meta.url)), 'node_modules', '@bitwarden', 'cli', 'build', 'bw.js')];
 
 const env = (k, d) => process.env[k] || d; // read at call time
 export const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -18,6 +23,7 @@ function getVault() {
   if (vault) return vault;
   const ssm = new SSMClient({});
   vault = makeVault({
+    bin: BW,
     server: env('VAULT_URL'),
     creds: async () => {
       const PARAM_PREFIX = env('PARAM_PREFIX', '/agent-mail/vault');

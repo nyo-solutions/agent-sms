@@ -11,8 +11,8 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as ses from "aws-cdk-lib/aws-ses";
 import * as actions from "aws-cdk-lib/aws-ses-actions";
 import * as cr from "aws-cdk-lib/custom-resources";
+import * as fs from "node:fs";
 import * as path from "node:path";
-import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 
 export interface MailStackProps extends StackProps {
   /** Receiving domain, e.g. "in.example.com" (a subdomain, so the parent domain's own mail is untouched). */
@@ -93,10 +93,18 @@ export class MailStack extends Stack {
     if (props.vaultUrl) {
       const prefix = props.vaultParamPrefix ?? "/agent-mail/vault";
       const schedulerRole = new iam.Role(this, "ClearSchedulerRole", { assumedBy: new iam.ServicePrincipal("scheduler.amazonaws.com") });
-      const bwFn = new lambda.DockerImageFunction(this, "BitwardenField", {
+      // A zip like the receiver, with the Bitwarden CLI as an npm dependency (run `npm ci` in
+      // lambda-bitwarden-field before deploying; the deploy workflow does).
+      const bwDir = path.join(__dirname, "..", "lambda-bitwarden-field");
+      if (!fs.existsSync(path.join(bwDir, "node_modules", "@bitwarden", "cli"))) {
+        throw new Error("lambda-bitwarden-field/node_modules is missing: run `npm ci --omit=dev --prefix lambda-bitwarden-field` first");
+      }
+      const bwFn = new lambda.Function(this, "BitwardenField", {
         functionName: "agent-mail-bitwarden-field",
-        code: lambda.DockerImageCode.fromImageAsset(path.join(__dirname, "..", "lambda-bitwarden-field"), { platform: Platform.LINUX_ARM64 }),
+        runtime: lambda.Runtime.NODEJS_22_X,
         architecture: lambda.Architecture.ARM_64,
+        handler: "index.handler",
+        code: lambda.Code.fromAsset(bwDir, { exclude: ["*.md", "package-lock.json"] }),
         memorySize: 1024, // bw unlock derives the vault key; more memory = more CPU
         timeout: Duration.seconds(90),
         reservedConcurrentExecutions: 1, // one vault edit at a time

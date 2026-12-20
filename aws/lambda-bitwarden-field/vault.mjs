@@ -13,11 +13,13 @@ export function withField(item, name, value) {
 }
 export const fieldValue = (item, name) => (item.fields || []).find((x) => x.name === name)?.value ?? '';
 
-export function makeVault({ bin = 'bw', appdata = '/tmp/bw', server, creds, run = defaultRun }) {
+// bin: the `bw` command as [program, ...args], e.g. [process.execPath, '<dir>/node_modules/@bitwarden/cli/build/bw.js'].
+export function makeVault({ bin = ['bw'], appdata = '/tmp/bw', server, creds, run = defaultRun }) {
   fs.mkdirSync(appdata, { recursive: true, mode: 0o700 });
   const base = { ...process.env, BITWARDENCLI_APPDATA_DIR: appdata, BW_NOINTERACTION: 'true', HOME: appdata };
   let session;
-  const bw = (args, { env = {}, input } = {}) => run(bin, [...args, '--nointeraction'], { env: { ...base, ...env }, input });
+  const [prog, ...pre] = Array.isArray(bin) ? bin : [bin];
+  const bw = (args, { env = {}, input } = {}) => run(prog, [...pre, ...args, '--nointeraction'], { env: { ...base, ...env }, input });
 
   async function unlock() {
     if (session) return session;
@@ -65,7 +67,8 @@ function defaultRun(bin, args, { env, input }) {
   return new Promise((resolve, reject) => {
     const p = execFile(bin, args, { env, maxBuffer: 16 * 1024 * 1024, timeout: 60_000 }, (err, stdout, stderr) => {
       // Never include stdout (it can hold vault data) in errors; stderr's first line is enough.
-      if (err) reject(new Error(`bw ${args[0]} failed: ${String(stderr || err.message).split('\n')[0]}`));
+      const cmd = args.find((a) => !a.includes('/')) || args[0];
+      if (err) reject(new Error(`bw ${cmd} failed: ${String(stderr || err.message).split('\n')[0]}`));
       else resolve(stdout);
     });
     if (input != null) { p.stdin.write(input); }

@@ -1,0 +1,10 @@
+{
+  "name": "agent-mail-bitwarden-field",
+  "private": true,
+  "description": "Lambda (zip): puts trusted email codes into a Bitwarden login field. Ships the Bitwarden CLI as a dependency.",
+  "type": "module",
+  "dependencies": {
+    "@bitwarden/cli": "2026.11.1"
+  },
+  "license": "Apache-2.0"
+}
