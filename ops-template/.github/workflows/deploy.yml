@@ -11,6 +11,7 @@ jobs:
     uses: nyo-solutions/agent-sms/.github/workflows/sms-deploy.yml@main
     with:
       source_ref: ${{ inputs.source_ref }}
+      runner: ${{ vars.RUNNER || '"ubuntu-latest"' }}   # e.g. ["self-hosted","nyo-deploy"]
     secrets:
       aws_role_arn: ${{ vars.AWS_ROLE_ARN }}
       sms_webhook_secret: ${{ secrets.SMS_WEBHOOK_SECRET }}

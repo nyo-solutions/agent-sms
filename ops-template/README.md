@@ -15,3 +15,7 @@ public. Its workflow calls the reusable one in `nyo-solutions/agent-sms`.
 
 Pin `@main` in the workflow to a tag or commit SHA if you want deployments to change only when you choose.
 To rotate the secret, run step 2 again with `--new-secret`, redeploy, and update the phone app.
+
+**Running deploys on your own machine.** Set the repo variable `RUNNER` to a JSON `runs-on` value, for
+example `["self-hosted","nyo-deploy"]`, and register a self-hosted runner with that label for the ops repo.
+Jobs then run there (no hosted Actions minutes). Use self-hosted runners only for private repos.

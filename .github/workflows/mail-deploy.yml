@@ -9,6 +9,7 @@ on:
       domain: { type: string, required: true, description: "Receiving domain, a subdomain such as in.example.com" }
       zone_name: { type: string, required: true, description: "Route 53 public hosted zone holding it, e.g. example.com" }
       retention_hours: { type: number, default: 24, description: "Hours a received email is kept" }
+      runner: { type: string, default: '"ubuntu-latest"', description: 'runs-on as JSON, e.g. ["self-hosted","nyo-deploy"] for a runner on your own machine' }
     secrets:
       aws_role_arn: { required: true, description: "IAM role GitHub OIDC may assume (aws/setup-github.sh)" }
       zone_id: { required: true, description: "Route 53 hosted zone id" }
@@ -17,7 +18,7 @@ permissions: { id-token: write, contents: read }
 concurrency: { group: agent-sms-aws, cancel-in-progress: false }
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
     defaults: { run: { working-directory: aws } }
     env:
       MAIL_DOMAIN: "${{ inputs.domain }}"

@@ -7,6 +7,7 @@ on:
       source_repo: { type: string, default: "nyo-solutions/agent-sms", description: "Repo holding this code" }
       source_ref: { type: string, default: "main", description: "Branch, tag or SHA of the code to deploy" }
       retention_days: { type: number, default: 30, description: "Days a text is kept" }
+      runner: { type: string, default: '"ubuntu-latest"', description: 'runs-on as JSON, e.g. ["self-hosted","nyo-deploy"] for a runner on your own machine' }
     secrets:
       aws_role_arn: { required: true, description: "IAM role GitHub OIDC may assume (aws/setup-github.sh)" }
       sms_webhook_secret: { required: true, description: "HMAC secret shared with the phone app (32+ characters)" }
@@ -14,7 +15,7 @@ permissions: { id-token: write, contents: read }
 concurrency: { group: agent-sms-aws, cancel-in-progress: false }
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
     defaults: { run: { working-directory: aws } }
     steps:
       - name: Check inputs
