@@ -100,7 +100,7 @@ export class MailStack extends Stack {
         throw new Error("lambda-bitwarden-field/node_modules is missing: run `npm ci --omit=dev --prefix lambda-bitwarden-field` first");
       }
       const bwFn = new lambda.Function(this, "BitwardenField", {
-        functionName: "agent-mail-bitwarden-field",
+        functionName: "agent-mail-bitwarden", // (the container version was agent-mail-bitwarden-field)
         runtime: lambda.Runtime.NODEJS_22_X,
         architecture: lambda.Architecture.ARM_64,
         handler: "index.handler",
