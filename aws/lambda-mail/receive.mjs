@@ -7,6 +7,7 @@
 //   sk "m#<receivedAt 13>#<id>"  -> one received email, deleted by TTL after RETENTION_HOURS
 import { DeleteObjectCommand, GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBClient, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import crypto from 'node:crypto';
 import { dkimVerify } from 'mailauth';
 import PostalMime from 'postal-mime';
 import { extractCodes, extractLinks } from './extract.mjs';
@@ -63,13 +64,41 @@ export function forwarderVerdict({ envelope, spf, signedBy = [], forwarders = []
   return null;
 }
 
+// Webhook: a trusted email with a code or link is POSTed to the address's webhook (account item:
+// webhookUrl + webhookSecret, set with `agent-autofill mail webhook set`). Signed like Stripe/GitHub:
+//   X-Agent-Mail-Timestamp: <unix seconds>
+//   X-Agent-Mail-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>" with the secret>
+export function signWebhook(secret, body, ts = Math.floor(Date.now() / 1000)) {
+  return { ts, signature: `sha256=${crypto.createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex')}` };
+}
+export async function sendWebhook({ url, secret, payload, fetchFn = fetch }) {
+  if (!/^https:\/\//i.test(url || '') || !secret) return { skipped: 'no https webhook' };
+  const body = JSON.stringify(payload);
+  const { ts, signature } = signWebhook(secret, body);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const r = await fetchFn(url, {
+      method: 'POST', body, signal: ctl.signal,
+      headers: { 'content-type': 'application/json', 'user-agent': 'agent-mail-webhook', 'x-agent-mail-timestamp': String(ts), 'x-agent-mail-signature': signature },
+    });
+    return { status: r.status };
+  } catch (e) {
+    return { error: e.name === 'AbortError' ? 'timeout' : 'request failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function processEmail({ messageId, recipients, raw, receivedAt, spam, envelope, spf, deps = {} }) {
   const get = deps.getItem || ((p) => db.send(new GetItemCommand(p)));
   const put = deps.putItem || ((p) => db.send(new PutItemCommand(p)));
   const active = [];
   for (const account of localParts(recipients, DOMAIN || deps.domain)) {
     const { Item } = await get({ TableName: TABLE_NAME, Key: { account: S(account), sk: S('account') } });
-    if (Item && !Item.disabled?.BOOL) active.push({ account, forwarders: (Item.forwarders?.L || []).map((x) => x.S) });
+    if (Item && !Item.disabled?.BOOL) {
+      active.push({ account, forwarders: (Item.forwarders?.L || []).map((x) => x.S), webhookUrl: Item.webhookUrl?.S, webhookSecret: Item.webhookSecret?.S });
+    }
   }
   if (!active.length) return { stored: 0, dropped: 'unknown address' };
 
@@ -78,7 +107,8 @@ export async function processEmail({ messageId, recipients, raw, receivedAt, spa
   const codes = extractCodes({ subject: mail.subject, text: mail.text, html: mail.html });
   const links = extractLinks({ text: mail.text, html: mail.html });
   const expiresAt = Math.floor(receivedAt / 1000) + Number(RETENTION_HOURS) * 3600;
-  for (const { account, forwarders } of active) {
+  const webhooks = [];
+  for (const { account, forwarders, webhookUrl, webhookSecret } of active) {
     const fwd = forwarderVerdict({ envelope, spf, signedBy: sig.signedBy, forwarders });
     const signedBy = sig.signedBy;
     const fromAligned = sig.fromAligned;
@@ -93,8 +123,18 @@ export async function processEmail({ messageId, recipients, raw, receivedAt, spa
         codes: L(codes), links: L(links), spam: S(spam || 'UNKNOWN'),
       },
     });
+    const trusted = fwd ? `forwarded by ${fwd.trustedVia}` : (fromAligned && signedBy.length ? 'signed by the sender' : null);
+    if (webhookUrl && trusted && (codes.length || links.length)) {
+      webhooks.push(await (deps.sendWebhook || sendWebhook)({
+        url: webhookUrl, secret: webhookSecret,
+        payload: {
+          event: 'email.code', address: `${account}@${DOMAIN || deps.domain}`, received_at: new Date(receivedAt).toISOString(),
+          from: mail.from?.address || '', from_domain: sig.fromDomain, trusted, subject: String(mail.subject || '').slice(0, 300), codes, links,
+        },
+      }));
+    }
   }
-  return { stored: active.length, codes: codes.length, links: links.length, signedBy: sig.signedBy };
+  return { stored: active.length, codes: codes.length, links: links.length, signedBy: sig.signedBy, ...(webhooks.length && { webhooks }) };
 }
 
 export async function handler(event) {
@@ -110,6 +150,6 @@ export async function handler(event) {
     const out = await processEmail({ messageId: mail.messageId, recipients, raw, receivedAt: Date.parse(mail.timestamp) || Date.now(), spam: receipt.spamVerdict?.status, envelope: mail.source, spf: receipt.spfVerdict?.status });
     if (!out.stored) await drop();
     // No addresses, subjects or codes in the logs.
-    console.log(JSON.stringify({ id: mail.messageId, ...out, signedBy: out.signedBy?.length }));
+    console.log(JSON.stringify({ id: mail.messageId, ...out, signedBy: out.signedBy?.length }));  // webhooks: status codes only
   }
 }

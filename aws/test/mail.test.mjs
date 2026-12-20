@@ -146,3 +146,36 @@ test("processEmail: redirected mail is stored as trusted via the forwarder", asy
   assert.equal(puts[0].fromAligned.BOOL, false, "the original signature is gone; trust comes from the forwarder");
   assert.deepEqual(puts[0].codes.L.map((x) => x.S), ["TMWKBL"]);
 });
+
+import { sendWebhook, signWebhook } from "../lambda-mail/receive.mjs";
+import cryptoMod from "node:crypto";
+
+test("webhook: signed body, https only, short timeout", async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { status: 200 }; };
+  const out = await sendWebhook({ url: "https://hooks.example/agent", secret: "s3cret", payload: { codes: ["123456"] }, fetchFn });
+  assert.deepEqual(out, { status: 200 });
+  const h = calls[0].opts.headers;
+  const expected = "sha256=" + cryptoMod.createHmac("sha256", "s3cret").update(`${h["x-agent-mail-timestamp"]}.${calls[0].opts.body}`).digest("hex");
+  assert.equal(h["x-agent-mail-signature"], expected);
+  assert.deepEqual(await sendWebhook({ url: "http://hooks.example/agent", secret: "s", payload: {}, fetchFn }), { skipped: "no https webhook" });
+  assert.equal(signWebhook("k", "b", 1).signature, "sha256=" + cryptoMod.createHmac("sha256", "k").update("1.b").digest("hex"));
+});
+
+test("processEmail: webhook only for trusted mail with a code", async () => {
+  const sent = [];
+  const mk = (forwarders) => ({
+    domain: "in.example.test", resolver,
+    getItem: async () => ({ Item: { account: { S: "abc123def456" }, forwarders: { L: forwarders.map((S) => ({ S })) }, webhookUrl: { S: "https://hooks.example/x" }, webhookSecret: { S: "k" } } }),
+    putItem: async () => {},
+    sendWebhook: async (a) => { sent.push(a); return { status: 204 }; },
+  });
+  const base = { messageId: "w1", recipients: ["abc123def456@in.example.test"], raw: redirected(), receivedAt: 1797000000000, envelope: "assistant@nyo.example", spf: "PASS" };
+  const out = await processEmail({ ...base, deps: mk(["nyo.example"]) });
+  assert.deepEqual(out.webhooks, [{ status: 204 }]);
+  assert.equal(sent[0].payload.trusted, "forwarded by nyo.example");
+  assert.deepEqual(sent[0].payload.codes, ["TMWKBL"]);
+  sent.length = 0;
+  await processEmail({ ...base, deps: mk([]) });
+  assert.equal(sent.length, 0, "untrusted mail is not sent");
+});

@@ -146,6 +146,57 @@ The agent then triggers the email (for example by signing in) and calls `fill_em
 including into a row of one-character boxes. See the
 [tool reference](https://github.com/nyo-solutions/agent-signin/blob/main/agent-autofill/docs/tools.md).
 
+## 7. Optional: get codes elsewhere
+
+Agents use codes through `fill_email_code`. Two optional extras, both only for **trusted** emails:
+
+**Webhook (instant, for your own services).** The receiving function POSTs each trusted email that holds a
+code or link to your HTTPS endpoint (n8n, a script, another service):
+
+```bash
+agent-autofill mail webhook set https://hooks.example.com/agent-mail   # prints the signing secret once
+agent-autofill mail webhook test                                       # sends a sample event
+agent-autofill mail webhook remove
+```
+
+Body (JSON): `event` (`email.code`), `address`, `received_at`, `from`, `from_domain`, `trusted` (e.g.
+`forwarded by example.com`), `subject`, `codes`, `links`. Headers: `X-Agent-Mail-Timestamp` (unix seconds) and
+`X-Agent-Mail-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<raw body>" keyed with the secret>`. Check the
+signature with a constant-time compare and reject timestamps older than five minutes:
+
+```js
+const expected = 'sha256=' + crypto.createHmac('sha256', SECRET).update(`${ts}.${rawBody}`).digest('hex');
+const ok = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature)) && Date.now() / 1000 - ts < 300;
+```
+
+The webhook carries the code itself, so only point it at an endpoint you control. A failed or slow endpoint
+(5-second limit) is logged and skipped; the code is still stored for `fill_email_code`.
+
+**Copy into Bitwarden (for people).** A small agent on the Mac where agent-autofill runs writes the latest code
+from a sender into a custom **Text** field ("Latest email code") on that service's **Login** item, so you can
+copy it from the Bitwarden app or browser extension:
+
+```bash
+agent-autofill mail vault-copy add atlassian.com Atlassian --create --site https://id.atlassian.com
+agent-autofill mail vault-copy install-agent      # runs at login; log in ~/.config/agent-autofill/vault-copy.log
+agent-autofill mail vault-copy                    # list; `remove <sender>` / `uninstall-agent` to undo
+```
+
+`--create` makes the login item if it doesn't exist (with the service's website, so the extension shows it on
+that site). The field is overwritten each time and keeps no history. Limits: Bitwarden apps show the new code
+after they sync (on unlock or "Sync vault now"; a Vaultwarden on Lambda has no live sync), and the extension
+can't spread one code over a row of one-digit boxes, so expect copy and paste. It runs on the Mac, never in AWS,
+because it needs the vault session.
+
+## Optional hardening (not needed for the setup above)
+
+Keep the setup simple; these only tighten Microsoft 365 further:
+- **DKIM for your domain** (Microsoft Defender → Email authentication settings → DKIM): forwarded mail then
+  carries your domain's signature as well as passing SPF. The forwarder check accepts either.
+- **A mail flow rule as a backstop** (Exchange admin center → Mail flow → Rules): reject automatically forwarded
+  messages to any domain other than the agent-mail domain. Remote domains already block forwarding by inbox rules
+  to other domains; the rule also covers a mailbox's own "Forwarding" setting.
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |
@@ -155,7 +206,10 @@ including into a row of one-character boxes. See the
 | `mail list` shows **UNSIGNED** and `fill_email_code` says emails were ignored | The forwarding mailbox isn't registered: `agent-autofill mail trust-forwarder <domain or address>`. |
 | "no new code … arrived" but the email is listed with a code | Codes are used once; trigger a new email. Or the From domain doesn't match `from`. |
 | The code isn't found in the email | The extractor handles digits after or before "code" (any common language), letter codes alone on the line after "enter the following code:", and "123 456" spacing. Open an issue with the email's wording (not the code). |
-| The service didn't send a code at all | Many services only send one for an unrecognized browser or device; try a fresh browser profile. |
+| The service didn't send a code at all | Many services only send one for an unrecognized browser or device. Clear the service's site data in the browser profile (Chrome → Settings → Privacy → Site data, search the service), then sign in again. A fresh profile or incognito may not be enough if the service recognizes your network. |
+| `fill_email_code` says "no otp field found" | Wrong tab: pass the `tab_id` of the page that shows the code boxes, not a loose `url_contains`. |
+| A webhook didn't arrive | Only trusted emails with a code or link are sent; the endpoint must be HTTPS and answer within 5 seconds. `agent-autofill mail webhook test` sends a sample. |
+| The Bitwarden field didn't update | Is the agent running (`launchctl list | grep vault-copy`)? See `~/.config/agent-autofill/vault-copy.log`, then "Sync vault now" in Bitwarden. |
 
 Logs: the function logs one line per email (message id, how many codes/links, how many verified
 signatures; never addresses, subjects or codes) to CloudWatch log group `AgentMail-ReceiveLogs…`.

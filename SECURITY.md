@@ -43,3 +43,5 @@ repository (Security tab), not in public issues.
   proves the user's mailbox received it). Keep forwarding rules narrow (sender + subject).
 - Someone who learns an address: they can send to it and use up a little SES cost, but their mail is never
   used unless it is signed as the sender the agent asked for. Rotate with `agent-autofill mail create --replace`.
+- An optional webhook sends codes to the URL you set (HTTPS only, signed with a secret stored in the table). Point it
+  only at an endpoint you control, and verify the signature and timestamp there.
