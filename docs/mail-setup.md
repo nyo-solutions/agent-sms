@@ -183,7 +183,11 @@ agent-autofill mail vault-copy                    # list; `remove <sender>` / `u
 ```
 
 `--create` makes the login item if it doesn't exist (with the service's website, so the extension shows it on
-that site). The field is overwritten each time and keeps no history. Limits: Bitwarden apps show the new code
+that site). The field changes with every new email (it keeps no history) and is blanked 10 minutes after the
+email (`--clear-after <minutes>`, `0` = never), so it only ever shows a fresh code or nothing. Emailed codes can't
+refresh by themselves like an authenticator's 30-second codes: there is no shared secret to compute them from,
+only the email. Where a service offers an authenticator app for two-step verification, keep its secret in the
+vault login instead and `fill_login` with `totp: "auto"` types the current code with no email at all. Limits: Bitwarden apps show the new code
 after they sync (on unlock or "Sync vault now"; a Vaultwarden on Lambda has no live sync), and the extension
 can't spread one code over a row of one-digit boxes, so expect copy and paste. It runs on the Mac, never in AWS,
 because it needs the vault session.
