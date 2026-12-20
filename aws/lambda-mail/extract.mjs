@@ -8,6 +8,8 @@ const KEYWORD_DIGITS = new RegExp(`(?:${KEYWORDS})[^\\d]{0,40}?(\\d(?:[ -]?\\d){
 // Letters and digits right after a keyword, with at least one digit: "code: K7P-2QX".
 const KEYWORD_ALNUM = new RegExp(`(?:${KEYWORDS})[^A-Za-z0-9\\n]{0,40}?\\b([A-Z0-9]{3,5}-?[A-Z0-9]{2,5})\\b`, 'u');
 const PREFIXED = /\b[A-Z]{1,3}-(\d{4,8})\b/;
+// The code first: "SPD6TJ is your verification code", "123456 est votre code".
+const CODE_FIRST = /(?:^|[\s:])([A-Z0-9]{4,10}|\d{3}[ -]\d{3})\s+(?:is|est|es|ist|è|é)\s+(?:your|votre|tu|su|ihr|dein|il tuo|o seu)\b[^\n]{0,40}?(?:code|otp|pin|passcode|password|token|código|codice|kode|kod)/u;
 const STANDALONE = /(?<![\d.,:/+$€£₪#-])(?<!\d[ -])\b\d{4,8}\b(?![\d.,:/%])/g;
 const LINK_WORDS = /verif|confirm|activat|magic|log-?in|sign-?in|signin|auth|token|validat|one-?time|otp/i;
 
@@ -30,6 +32,8 @@ export function extractCodes({ subject = '', text = '', html = '' }) {
   const found = [];
   const add = (c) => { if (c && !found.includes(c)) found.push(c); };
   for (const part of [subject, body]) {
+    const f = CODE_FIRST.exec(part);
+    if (f && /\d/.test(f[1])) add(/^\d[\d -]+$/.test(f[1]) ? digits(f[1]) : f[1]);
     const k = KEYWORD_DIGITS.exec(part);
     if (k) add(digits(k[1]));
     const a = KEYWORD_ALNUM.exec(part);

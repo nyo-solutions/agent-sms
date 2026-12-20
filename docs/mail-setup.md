@@ -43,15 +43,22 @@ agent-autofill mail list                   # recent mail: sender, signed or not,
 **Gmail**
 1. Settings → See all settings → Forwarding and POP/IMAP → Add a forwarding address → your address.
 2. Gmail sends a confirmation code to it. Run `agent-autofill mail confirm-gmail` and enter the code it shows.
-3. Leave "Forward a copy of incoming mail" off (that forwards everything). Create a filter instead:
+3. A Gmail filter's "Forward it to" keeps the original sender (like Outlook's Redirect) and leaves the email in
+   Gmail. Leave "Forward a copy of incoming mail" off (that forwards everything). Create a filter instead:
    From `atlassian.com OR id.atlassian.com` (the services you want), or Has the words
    `"verification code"`, then **Forward it to** your address.
 
 **Outlook / Microsoft 365**
-1. Settings → Mail → Rules → Add new rule: condition From (or Subject includes "code"), action **Forward to** your address.
+1. Settings → Mail → Rules → Add new rule: condition **Subject includes** (for example `code`, `verif`, `OTP`,
+   `one-time`, `passcode`, `sign in`), action **Redirect to** your address. Use *Redirect*, not *Forward*:
+   Forward sends a new email from your mailbox, so the original sender's DKIM signature is lost and the code is
+   ignored; Redirect passes the original on unchanged. The email stays in your inbox either way. Untick
+   "Stop processing more rules" if you have other rules.
 2. Microsoft 365 blocks forwarding outside the organization by default. An admin allows it once:
-   Microsoft Defender → Policies → Threat policies → Anti-spam → Outbound policy → Automatic forwarding rules: **On**
-   (or a custom outbound policy covering only the forwarding mailbox).
+   Microsoft Defender → Email & collaboration → Policies & rules → Threat policies → Anti-spam → **Create policy →
+   Outbound**, apply it to just the forwarding mailbox, and set Automatic forwarding rules to **On - Forwarding is
+   enabled**. (Turning it on in the default policy allows it for everyone.) Until then the redirect bounces with
+   "550 5.7.520 Access denied, your organization does not allow external forwarding".
 
 **Anything else:** any provider with a forwarding rule works. You can also enter the address directly in
 sign-up forms.
