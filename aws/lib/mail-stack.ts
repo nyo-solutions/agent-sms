@@ -41,7 +41,9 @@ export class MailStack extends Stack {
 
     // Verify the receiving domain with SES (DKIM records in the zone) and point its mail at SES.
     const identity = new ses.EmailIdentity(this, "Identity", { identity: ses.Identity.domain(domain) });
-    identity.dkimRecords.forEach((r, i) => new route53.CnameRecord(this, `Dkim${i}`, { zone, recordName: r.name, domainName: r.value }));
+    // The names are only known at deploy time, so CDK can't see that they already end with the
+    // zone: the trailing dot marks them as complete names (otherwise the zone is appended twice).
+    identity.dkimRecords.forEach((r, i) => new route53.CnameRecord(this, `Dkim${i}`, { zone, recordName: `${r.name}.`, domainName: r.value }));
     new route53.MxRecord(this, "Mx", { zone, recordName: domain, values: [{ priority: 10, hostName: `inbound-smtp.${this.region}.amazonaws.com` }] });
 
     const bucket = new s3.Bucket(this, "Raw", {
