@@ -49,6 +49,11 @@ jobs:
           [ -n "$MAIL_VAULT_URL" ] && echo "::add-mask::$MAIL_VAULT_URL" || true
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Docker login without the macOS Keychain (self-hosted runners)
+        if: runner.environment == 'self-hosted'
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker" && echo '{"auths":{}}' > "$RUNNER_TEMP/docker/config.json"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
       - name: cdk deploy
         run: npx cdk deploy AgentMail -c retentionHours=${{ inputs.retention_hours }} --require-approval never
       - name: Summary
